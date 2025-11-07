@@ -1,0 +1,42 @@
+# Versión de la sintaxis de Docker Compose
+version: '3.8'
+
+# Definición de los servicios (contenedores)
+services:
+
+  # 1. Nuestro servicio de backend (la app Node/Express)
+  backend:
+    # Construye la imagen usando el Dockerfile en el directorio actual
+    build: .
+    # Mapea el puerto 5000 del contenedor al puerto 5001 de tu máquina
+    ports:
+      - "5001:5000" # <-- ¡CAMBIO AQUÍ!
+    # Pasa las variables de entorno de nuestro archivo .env
+    env_file:
+      - ./.env
+    # Le dice a este servicio que depende de 'mongo'
+    # Docker se asegurará de iniciar 'mongo' primero
+    depends_on:
+      - mongo
+    # Nombramos el contenedor para identificarlo fácil
+    container_name: vertical-series-backend
+
+  # 2. Nuestro servicio de base de datos MongoDB
+  mongo:
+    # Usa la imagen oficial de MongoDB
+    image: mongo:latest
+    # Mapea el puerto de Mongo para que podamos (opcionalmente)
+    # conectarnos desde nuestra PC con una herramienta como MongoDB Compass
+    ports:
+      - "27017:27017"
+    # Monta un volumen para persistir los datos
+    # Sin esto, los datos de la DB se borrarían cada vez que apagas el contenedor
+    volumes:
+      - mongo-data:/data/db
+    # Nombramos el contenedor
+    container_name: vertical-series-mongo
+
+# Definición de volúmenes
+volumes:
+  # El volumen que usará el servicio 'mongo'
+  mongo-data:

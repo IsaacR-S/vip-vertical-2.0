@@ -1,0 +1,9 @@
+/* Importa las directivas base, de componentes y utilidades de Tailwind */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Estilos base adicionales (opcional) */
+body {
+  @apply bg-gray-900 text-white font-sans;
+}
