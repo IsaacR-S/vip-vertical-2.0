@@ -23,4 +23,4 @@ RUN npm run build
 EXPOSE 5002
 
 # 8. El comando para iniciar la aplicación (corriendo el JS compilado)
-CMD ["node", "dist/server.js"]
+CMD ["node", "dist/index.js"]

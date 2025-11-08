@@ -1,146 +1,243 @@
-import { Router, Request, Response } from 'express';
-// 1. Importamos el modelo de la base de datos
-import Serie from '../models/Serie';
+import express, { Router, Request, Response } from 'express';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs'; // Importamos 'fs' para poder borrar archivos si es necesario
+import Serie, { ISerie } from '../models/Serie';
+import { auth, adminAuth } from '../middleware/auth'; // Importamos los "guardianes"
 
-const router = Router();
+const router: Router = express.Router();
 
-// --- OBTENER TODAS LAS SERIES ---
-// GET /api/series
-router.get('/', async (req: Request, res: Response) => {
-  try {
-    // 2. Busca todos los documentos en la colección 'Serie'
-    const series = await Serie.find();
-    res.json(series);
-  } catch (error: any) {
-    res.status(500).json({ msg: 'Error al obtener las series', error: error.message });
+// --- Configuración de Multer para la subida de archivos ---
+
+// 1. Dónde guardar los archivos
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    // Nos aseguramos de que el directorio exista
+    const uploadPath = 'public/uploads/';
+    fs.mkdirSync(uploadPath, { recursive: true });
+    cb(null, uploadPath);
+  },
+  filename: (req, file, cb) => {
+    // Creamos un nombre de archivo único para evitar colisiones
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+    cb(null, file.fieldname + '-' + uniqueSuffix + path.extname(file.originalname));
   }
 });
 
-// --- OBTENER UNA SERIE POR ID ---
-// GET /api/series/:id (ej: /api/series/60f7e1b3b3f3f3001f3f3f3f)
-router.get('/:id', async (req: Request, res: Response) => {
+// 2. Filtro de archivos (opcional, pero recomendado)
+const fileFilter = (req: Request, file: Express.Multer.File, cb: multer.FileFilterCallback) => {
+  if (file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/')) {
+    cb(null, true);
+  } else {
+    cb(new Error('Tipo de archivo no soportado. Solo imágenes y videos.'));
+  }
+};
+
+// 3. Inicializamos Multer
+const upload = multer({ 
+  storage: storage,
+  fileFilter: fileFilter,
+  limits: { fileSize: 1024 * 1024 * 500 } // Límite de 500MB por archivo (ajusta según necesites)
+});
+
+// --- Definición de Rutas de la API para Series ---
+
+/**
+ * @route   POST /api/series
+ * @desc    Crear una nueva serie (Solo Admin)
+ * @access  Admin
+ */
+router.post(
+  '/', 
+  [auth, adminAuth], // Protegemos la ruta
+  // Usamos el middleware de multer para 2 campos: 'urlImagenDeFondo' y 'urlVideo'
+  upload.fields([
+    { name: 'urlImagenDeFondo', maxCount: 1 },
+    { name: 'urlVideo', maxCount: 1 }
+  ]),
+  async (req: Request, res: Response) => {
+    try {
+      const { titulo, year, genre, synopsis, cast, director, numeroTemporadas } = req.body;
+
+      // req.files contendrá los archivos subidos
+      const files = req.files as { [fieldname: string]: Express.Multer.File[] };
+
+      if (!files.urlImagenDeFondo || !files.urlVideo) {
+        return res.status(400).json({ msg: 'Faltan la imagen de fondo o el video.' });
+      }
+
+      // Creamos la nueva serie con los datos del body y las rutas a los archivos
+      const nuevaSerie = new Serie({
+        titulo,
+        year,
+        genre,
+        synopsis,
+        cast: Array.isArray(cast) ? cast : cast.split(',').map((s: string) => s.trim()), // Aseguramos que 'cast' sea un array
+        director,
+        numeroTemporadas: numeroTemporadas ? Number(numeroTemporadas) : undefined,
+        // Guardamos la ruta PÚBLICA (relativa) al archivo
+        urlImagenDeFondo: `/${files.urlImagenDeFondo[0].path.replace(/\\/g, '/')}`, // ej: /public/uploads/img-123.jpg
+        urlVideo: `/${files.urlVideo[0].path.replace(/\\/g, '/')}`,           // ej: /public/uploads/video-123.mp4
+      });
+
+      // Quitamos 'public' del inicio de la ruta para que sea relativa al servidor
+      nuevaSerie.urlImagenDeFondo = nuevaSerie.urlImagenDeFondo.replace('/public', '');
+      nuevaSerie.urlVideo = nuevaSerie.urlVideo.replace('/public', '');
+
+      const serieGuardada = await nuevaSerie.save();
+      res.status(201).json(serieGuardada);
+
+    } catch (error) {
+      console.error('Error al crear serie:', error);
+      res.status(500).send('Error del servidor');
+    }
+  }
+);
+
+
+/**
+ * @route   GET /api/series
+ * @desc    Obtener todas las series
+ * @access  Privado (Solo usuarios logueados)
+ */
+router.get('/', auth, async (req: Request, res: Response) => {
   try {
-    // 3. Busca una serie por el ID que viene en la URL
+    const series = await Serie.find();
+    res.json(series);
+  } catch (error) {
+    console.error(error);
+    res.status(500).send('Error del servidor');
+  }
+});
+
+/**
+ * @route   GET /api/series/:id
+ * @desc    Obtener una serie por ID
+ * @access  Privado (Solo usuarios logueados)
+ */
+router.get('/:id', auth, async (req: Request, res: Response) => {
+  try {
     const serie = await Serie.findById(req.params.id);
-    
-    // Si no la encuentra, devuelve un error 404
     if (!serie) {
       return res.status(404).json({ msg: 'Serie no encontrada' });
     }
-    
     res.json(serie);
-  } catch (error: any) {
-    res.status(500).json({ msg: 'Error al obtener la serie', error: error.message });
+  } catch (error) {
+    console.error(error);
+    res.status(500).send('Error del servidor');
   }
 });
 
-// --- CREAR UNA NUEVA SERIE ---
-// POST /api/series
-router.post('/', async (req: Request, res: Response) => {
-  try {
-    // 4. Obtenemos los datos del body de la petición
-    // (Asegúrate de que tu `server.ts` usa `express.json()`)
-    const { 
-      titulo, 
-      sinopsis, 
-      fechaLanzamiento, 
-      director, 
-      elenco, 
-      numeroTemporadas,
-      urlVideo, // <-- ¡NUEVO!
-      urlImagenDeFondo // <-- ¡NUEVO!
-    } = req.body;
 
-    // 5. Creamos una nueva instancia del modelo
-    const nuevaSerie = new Serie({
-      titulo,
-      sinopsis,
-      fechaLanzamiento,
-      director,
-      elenco,
-      numeroTemporadas,
-      urlVideo, // <-- ¡NUEVO!
-      urlImagenDeFondo // <-- ¡NUEVO!
-    });
+/**
+ * @route   PUT /api/series/:id
+ * @desc    Actualizar una serie (Solo Admin)
+ * @access  Admin
+ */
+router.put(
+  '/:id', 
+  [auth, adminAuth], 
+  upload.fields([ // También permitimos subir archivos al actualizar
+    { name: 'urlImagenDeFondo', maxCount: 1 },
+    { name: 'urlVideo', maxCount: 1 }
+  ]),
+  async (req: Request, res: Response) => {
+    try {
+      const { titulo, year, genre, synopsis, cast, director, numeroTemporadas } = req.body;
+      const files = req.files as { [fieldname: string]: Express.Multer.File[] };
 
-    // 6. Guardamos la nueva serie en la base de datos
-    const serieGuardada = await nuevaSerie.save();
+      let serie = await Serie.findById(req.params.id);
+      if (!serie) {
+        return res.status(404).json({ msg: 'Serie no encontrada' });
+      }
 
-    // 7. Respondemos con la serie que acabamos de guardar (código 201 = Creado)
-    res.status(201).json(serieGuardada);
-
-  } catch (error: any) {
-    // Si hay un error (ej: un 'titulo' duplicado), lo capturamos aquí
-    res.status(500).json({ msg: 'Error al crear la serie', error: error.message });
-  }
-});
-
-// --- (U) ACTUALIZAR UNA SERIE ---
-// PUT /api/series/:id
-router.put('/:id', async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const { 
-      titulo, 
-      sinopsis, 
-      fechaLanzamiento, 
-      director, 
-      elenco, 
-      numeroTemporadas,
-      urlVideo, // <-- ¡NUEVO!
-      urlImagenDeFondo // <-- ¡NUEVO!
-    } = req.body;
-
-    // 1. Busca la serie por ID y la actualiza
-    // { new: true } -> le dice a Mongoose que nos devuelva el documento actualizado
-    // { runValidators: true } -> le dice que aplique las reglas del Schema (ej: 'required')
-    const serieActualizada = await Serie.findByIdAndUpdate(
-      id, 
-      { 
+      // Construir el objeto de actualización
+      // --- CORRECCIÓN AQUÍ ---
+      const camposActualizados: Partial<ISerie> & { [key: string]: any } = {
         titulo, 
-        sinopsis, 
-        fechaLanzamiento, 
+        year, 
+        genre, 
+        synopsis, 
         director, 
-        elenco, 
-        numeroTemporadas,
-        urlVideo, // <-- ¡NUEVO!
-        urlImagenDeFondo // <-- ¡NUEVO!
-      }, 
-      { new: true, runValidators: true }
-    );
+        // Corregido: 'numeroTemporadas' puede ser string, convertir a número
+        numeroTemporadas: numeroTemporadas ? parseInt(numeroTemporadas as string, 10) : undefined,
+        // Corregido: Separar por ',' en lugar de '.'
+        cast: Array.isArray(cast) ? cast : cast.split(',').map((s: string) => s.trim()),
+      };
+      // --- FIN DE LA CORRECCIÓN ---
+      
+      // Si se subió una nueva imagen, actualizar la ruta y borrar la antigua
+      if (files.urlImagenDeFondo) {
+        const nuevaImagen = `/${files.urlImagenDeFondo[0].path.replace('public', '').replace(/\\/g, '/')}`;
+        // Borrar archivo antiguo
+        if (serie.urlImagenDeFondo) {
+          fs.unlink(path.join(__dirname, '../../public', serie.urlImagenDeFondo), (err) => {
+            if (err) console.error("Error borrando imagen antigua:", err);
+          });
+        }
+        camposActualizados.urlImagenDeFondo = nuevaImagen;
+      }
 
-    // 2. Si no la encuentra, devuelve 404
-    if (!serieActualizada) {
-      return res.status(404).json({ msg: 'Serie no encontrada para actualizar' });
+      // Si se subió un nuevo video, actualizar la ruta y borrar el antiguo
+      if (files.urlVideo) {
+        const nuevoVideo = `/${files.urlVideo[0].path.replace('public', '').replace(/\\/g, '/')}`;
+        // Borrar archivo antiguo
+        if (serie.urlVideo) {
+          fs.unlink(path.join(__dirname, '../../public', serie.urlVideo), (err) => {
+            if (err) console.error("Error borrando video antiguo:", err);
+          });
+        }
+        camposActualizados.urlVideo = nuevoVideo;
+      }
+      
+      // Aplicar la actualización
+      serie = await Serie.findByIdAndUpdate(
+        req.params.id,
+        { $set: camposActualizados },
+        { new: true } // {new: true} devuelve el documento actualizado
+      );
+
+      res.json(serie);
+
+    } catch (error) {
+      console.error('Error al actualizar serie:', error);
+      res.status(500).send('Error del servidor');
     }
-
-    // 3. Responde con la serie actualizada
-    res.json(serieActualizada);
-
-  } catch (error: any) {
-    res.status(500).json({ msg: 'Error al actualizar la serie', error: error.message });
   }
-});
+);
 
-// --- (D) BORRAR UNA SERIE ---
-// DELETE /api/series/:id
-router.delete('/:id', async (req: Request, res: Response) => {
+
+/**
+ * @route   DELETE /api/series/:id
+ * @desc    Eliminar una serie (Solo Admin)
+ * @access  Admin
+ */
+router.delete('/:id', [auth, adminAuth], async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
-
-    // 1. Busca la serie por ID y la borra
-    const serieBorrada = await Serie.findByIdAndDelete(id);
-
-    // 2. Si no la encuentra, devuelve 404
-    if (!serieBorrada) {
-      return res.status(404).json({ msg: 'Serie no encontrada para borrar' });
+    const serie = await Serie.findById(req.params.id);
+    if (!serie) {
+      return res.status(404).json({ msg: 'Serie no encontrada' });
     }
 
-    // 3. Responde con un mensaje de éxito
-    res.json({ msg: 'Serie borrada exitosamente' });
+    // Borrar los archivos de la serie del disco
+    if (serie.urlImagenDeFondo) {
+      fs.unlink(path.join(__dirname, '../../public', serie.urlImagenDeFondo), (err) => {
+        if (err) console.error("Error borrando imagen:", err);
+      });
+    }
+    if (serie.urlVideo) {
+      fs.unlink(path.join(__dirname, '../../public', serie.urlVideo), (err) => {
+        if (err) console.error("Error borrando video:", err);
+      });
+    }
 
-  } catch (error: any) {
-    res.status(500).json({ msg: 'Error al borrar la serie', error: error.message });
+    // Eliminar la serie de MongoDB
+    await serie.deleteOne();
+
+    res.json({ msg: 'Serie eliminada permanentemente' });
+  } catch (error) {
+    console.error(error);
+    res.status(500).send('Error del servidor');
   }
 });
 

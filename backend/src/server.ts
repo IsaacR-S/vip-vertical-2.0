@@ -1,11 +1,13 @@
-import express, { Application, Request, Response } from 'express';
+import express, { Express, Request, Response } from 'express';
 import dotenv from 'dotenv';
 import cors from 'cors';
+import path from 'path'; // Importamos 'path' para manejar las rutas de archivos
 import connectDB from './db';
 
 // Importar nuestras rutas
 import seriesRoutes from './routes/series';
 import authRoutes from './routes/auth';
+import usersRoutes from './routes/users'; // <-- Esta era la que faltaba
 
 // Cargar variables de entorno
 dotenv.config();
@@ -13,25 +15,35 @@ dotenv.config();
 // Conectar a la base de datos
 connectDB();
 
-const app: Application = express();
-const port = process.env.PORT || 5000;
+const app: Express = express();
 
 // Middlewares
-// CORS: Permite que nuestro frontend (en otro dominio) se comunique con este backend
+// Habilitar CORS para permitir peticiones desde el frontend
 app.use(cors());
-// express.json: Permite al servidor entender datos en formato JSON
+
+// Permitir que Express entienda JSON
 app.use(express.json());
 
-// Rutas de la API
-app.use('/api/series', seriesRoutes);
-app.use('/api/auth', authRoutes);
+// --- Servir archivos estáticos (imágenes y videos) ---
+// Le decimos a Express que la carpeta 'public' (que contiene 'uploads')
+// es accesible públicamente.
+app.use(express.static(path.join(__dirname, '../public')));
 
-// Ruta de prueba
+
+// --- Definición de Rutas de la API ---
+app.use('/api/series', seriesRoutes); // Rutas para las series
+app.use('/api/auth', authRoutes);     // Rutas para login/registro
+app.use('/api/users', usersRoutes);   // Rutas para gestionar usuarios (Admin)
+
+// Ruta de bienvenida
 app.get('/', (req: Request, res: Response) => {
   res.send('¡API de Series Verticales funcionando!');
 });
 
+// Definir el puerto
+const PORT = process.env.PORT || 5002;
+
 // Iniciar el servidor
-app.listen(port, () => {
-  console.log(`Servidor corriendo en http://localhost:${port}`);
+app.listen(PORT, () => {
+  console.log(`Servidor corriendo en el puerto ${PORT}`);
 });

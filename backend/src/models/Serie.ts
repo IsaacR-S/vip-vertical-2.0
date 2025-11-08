@@ -1,34 +1,32 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
-// --- Interfaces para TypeScript (definen la forma de los datos) ---
-
-// Interface principal para la Serie (¡Simplificada!)
+// 1. Definir la Interfaz de TypeScript
+// Esto debe coincidir con la interfaz del frontend
 export interface ISerie extends Document {
   titulo: string;
-  sinopsis: string;
-  fechaLanzamiento: Date;
+  year: string;
+  genre: string;
+  synopsis: string;
+  cast: string[];
   director: string;
-  elenco: string[]; // Un array de strings
-  numeroTemporadas: number; 
-  urlVideo: string; // <-- ¡NUEVO!
-  urlImagenDeFondo: string; // <-- ¡NUEVO!
+  urlVideo: string;
+  urlImagenDeFondo: string;
 }
 
-// --- Esquema para Mongoose (define la estructura en la DB) ---
-
+// 2. Definir el Schema de Mongoose
+// Esta es la "plantilla" para la base de datos
 const SerieSchema: Schema = new Schema({
-  titulo: { type: String, required: true, unique: true },
-  sinopsis: { type: String, required: true },
-  fechaLanzamiento: { type: Date, required: true },
+  titulo: { type: String, required: true },
+  year: { type: String, required: true },
+  genre: { type: String, required: true },
+  synopsis: { type: String, required: true },
+  cast: { type: [String], required: true, default: [] },
   director: { type: String, required: true },
-  elenco: [{ type: String }],
-  numeroTemporadas: { type: Number, required: true },
-  urlVideo: { type: String, required: true }, // <-- ¡NUEVO!
-  urlImagenDeFondo: { type: String, required: true } // <-- ¡NUEVO!
+  urlVideo: { type: String, required: true },
+  urlImagenDeFondo: { type: String, required: true },
 }, {
-  // Agrega timestamps (createdAt, updatedAt) automáticamente
-  timestamps: true 
+  timestamps: true // Esto añade createdAt y updatedAt automáticamente
 });
 
-// Exportar el modelo
+// 3. Exportar el Modelo
 export default mongoose.model<ISerie>('Serie', SerieSchema);

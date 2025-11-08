@@ -4,7 +4,7 @@ import dotenv from 'dotenv';
 // Cargar variables de entorno
 dotenv.config();
 
-const connectDB = async () => {
+const connectDB = async (): Promise<void> => {
   try {
     const mongoUri = process.env.MONGO_URI;
     if (!mongoUri) {
